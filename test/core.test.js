@@ -100,11 +100,27 @@ test("1,000-Node Global Simulator survives continent seizure & OS zero-day and f
   assert.equal(bs.secrecySafe, true);
 });
 
-test("Session Login burns 1 Master Identification OTP via 4/5 IT-BFT to issue 25 ephemeral session codes", () => {
+test("Session Login burns 1 Master ID-OTP, runs actions, refreshes batch with remaining code, and wipes on logout", () => {
   const registry = createDemoRegistry();
-  const loginRes = registry.loginSession("granny", 25);
+  const loginRes = registry.loginSession("granny", 10);
   assert.equal(loginRes.ok, true);
-  assert.equal(loginRes.session.codesIssued, 25);
-  assert.equal(loginRes.session.idOtpBurned, 0);
+  assert.equal(loginRes.session.codesRemaining, 10);
   assert.equal(registry.getRemainingOtps("granny"), 99);
+
+  // Perform 2 actions -> 8 codes remaining
+  assert.equal(registry.performSessionAction("granny", "Buy $5 Coffee").ok, true);
+  assert.equal(registry.performSessionAction("granny", "Send Private Text").ok, true);
+  assert.equal(registry.activeSessions.get("granny").codesRemaining, 8);
+
+  // Refresh session batch using a remaining code -> back to 10 fresh codes without burning another Master OTP!
+  const refRes = registry.refreshSessionBatch("granny", 10);
+  assert.equal(refRes.ok, true);
+  assert.equal(refRes.session.codesRemaining, 10);
+  assert.equal(refRes.session.refreshCount, 1);
+  assert.equal(registry.getRemainingOtps("granny"), 99);
+
+  // Logout wipes all remaining ephemeral session codes
+  const outRes = registry.logoutSession("granny");
+  assert.equal(outRes.wipedCodes, 10);
+  assert.equal(registry.activeSessions.get("granny"), undefined);
 });

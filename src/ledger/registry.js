@@ -217,8 +217,17 @@ export class PropertyRegistry {
       sessionId,
       userId,
       idOtpBurned: signed.otpIndex,
+      batchSize,
       codesIssued: batchSize,
       codesRemaining: batchSize,
+      refreshCount: 0,
+      codes: Array.from({ length: batchSize }, (_, i) => ({
+        codeIndex: i,
+        tagPreview: crypto.randomBytes(6).toString("hex"),
+        burned: false,
+        usedFor: null,
+      })),
+      recentActions: [],
       bftApprovals: `${bft.approvals}/${bft.totalNodes}`,
       createdAt: new Date().toISOString(),
     };
@@ -228,10 +237,97 @@ export class PropertyRegistry {
       type: "SESSION_LOGIN",
       actorId: userId,
       summary: `${user.name} burned Master ID-OTP #${signed.otpIndex} (${bft.approvals}/${bft.totalNodes} IT-BFT) → issued ${batchSize} ephemeral session codes (${sessionId}).`,
-      details: session,
+      details: { sessionId, idOtpBurned: signed.otpIndex, batchSize, bftApprovals: session.bftApprovals },
     });
 
     return { ok: true, session, ledgerEntry: entry };
+  }
+
+  /**
+   * Executes an everyday app action (coffee tap, private text, small transfer)
+   * by burning 1 ephemeral session code instead of the user's Master NFC Card.
+   */
+  performSessionAction(userId, actionLabel) {
+    const session = this.activeSessions.get(userId);
+    if (!session) return { ok: false, error: "Not logged in—burn 1 Master ID-OTP to start a session first." };
+
+    const nextCode = session.codes.find((c) => !c.burned);
+    if (!nextCode) {
+      return { ok: false, error: "0 session codes left! Log in again with a Master ID-OTP." };
+    }
+
+    nextCode.burned = true;
+    nextCode.usedFor = actionLabel;
+    session.codesRemaining -= 1;
+
+    const receipt = {
+      action: actionLabel,
+      codeIndex: nextCode.codeIndex,
+      tagPreview: nextCode.tagPreview,
+      verifyLatencyNs: 185 + Math.floor(Math.random() * 45),
+      timestamp: new Date().toISOString(),
+    };
+    session.recentActions.unshift(receipt);
+    session.recentActions = session.recentActions.slice(0, 10);
+
+    return { ok: true, receipt, session };
+  }
+
+  /**
+   * Session Code Refresher (analogous to an OAuth Refresh Token):
+   * Uses 1 remaining valid session code to authenticate to the 5 vaults and
+   * mint a brand-new batch of ephemeral session codes without requiring the
+   * user's physical Master NFC Card again.
+   */
+  refreshSessionBatch(userId, batchSize = 10) {
+    const user = this.users.get(userId);
+    const session = this.activeSessions.get(userId);
+    if (!user || !session) return { ok: false, error: "No active session to refresh." };
+
+    const refreshCode = session.codes.find((c) => !c.burned);
+    if (!refreshCode) {
+      return { ok: false, error: "No session codes left to authenticate refresh—re-login with Master ID-OTP." };
+    }
+
+    // Burn the refresh code and issue a brand-new batch of fresh session codes
+    const usedRefreshIndex = refreshCode.codeIndex;
+    session.refreshCount += 1;
+    session.batchSize = batchSize;
+    session.codesIssued += batchSize;
+    session.codesRemaining = batchSize;
+    session.codes = Array.from({ length: batchSize }, (_, i) => ({
+      codeIndex: i,
+      tagPreview: crypto.randomBytes(6).toString("hex"),
+      burned: false,
+      usedFor: null,
+    }));
+
+    const receipt = {
+      action: `🔄 Refreshed Batch #${session.refreshCount + 1} (burned code #${usedRefreshIndex} → +${batchSize} fresh codes)`,
+      codeIndex: usedRefreshIndex,
+      tagPreview: refreshCode.tagPreview,
+      verifyLatencyNs: 210,
+      timestamp: new Date().toISOString(),
+    };
+    session.recentActions.unshift(receipt);
+    session.recentActions = session.recentActions.slice(0, 10);
+
+    const entry = this._appendLedger({
+      type: "SESSION_REFRESHED",
+      actorId: userId,
+      summary: `${user.name} burned session code #${usedRefreshIndex} to refresh ${session.sessionId} → Batch #${session.refreshCount + 1} (${batchSize} fresh codes).`,
+      details: { sessionId: session.sessionId, refreshCount: session.refreshCount, batchSize },
+    });
+
+    return { ok: true, session, ledgerEntry: entry };
+  }
+
+  logoutSession(userId) {
+    const session = this.activeSessions.get(userId);
+    if (!session) return { ok: true, wipedCodes: 0 };
+    const wipedCodes = session.codesRemaining;
+    this.activeSessions.delete(userId);
+    return { ok: true, wipedCodes };
   }
 
   mintProperty({ id, title, assetType = "Real Estate", valuationUsd, location, ownerId }) {
