@@ -1,5 +1,5 @@
 {
-  "name": "sovereign-deed-core",
+  "name": "post-np-core",
   "version": "1.0.0",
   "description": "First-principles P=NP-resistant tokenized property rights protocol using per-node QRNG One-Time Pads, ~200ns Wegman-Carter MACs, Shamir 3-of-5 Secret Sharing with Proactive Refresh, and Federated IT-BFT.",
   "type": "module",

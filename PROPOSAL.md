@@ -1,4 +1,4 @@
-# Sovereign Deed — Core Protocol Proposal
+# Post-NP Informatic Security — Core Protocol Proposal
 
 ## 1. The Problem
 Every mainstream tokenized asset network (Bitcoin, Ethereum, Solana, HTTPS, DocuSign) relies on **computational hardness** (ECDSA, Ed25519, RSA, PoW). In Impagliazzo's *Algorithmica* (`P = NP`), or under sudden quantum/AI cryptanalysis, asymmetric signatures collapse: an attacker reads a public address on-chain and forges a brand-new valid transfer without altering historical blocks. Stacking $N$ copies of the same computational lock also fails due to correlated, amortized algorithmic breaks.
