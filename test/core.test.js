@@ -99,3 +99,12 @@ test("1,000-Node Global Simulator survives continent seizure & OS zero-day and f
   assert.equal(bs.consensusSafe, false);
   assert.equal(bs.secrecySafe, true);
 });
+
+test("Session Login burns 1 Master Identification OTP via 4/5 IT-BFT to issue 25 ephemeral session codes", () => {
+  const registry = createDemoRegistry();
+  const loginRes = registry.loginSession("granny", 25);
+  assert.equal(loginRes.ok, true);
+  assert.equal(loginRes.session.codesIssued, 25);
+  assert.equal(loginRes.session.idOtpBurned, 0);
+  assert.equal(registry.getRemainingOtps("granny"), 99);
+});

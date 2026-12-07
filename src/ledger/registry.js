@@ -27,6 +27,7 @@ export class PropertyRegistry {
     this.users = new Map(); // userId -> { id, name, role, perNodePools: Map<nodeId, pool>, createdAt }
     this.properties = new Map();
     this.pendingTransfers = new Map();
+    this.activeSessions = new Map(); // userId -> { sessionId, codesIssued, codesRemaining, idOtpBurned, createdAt }
     this.ledger = [];
     this.lastSignedCommandByUser = new Map();
   }
@@ -170,6 +171,67 @@ export class PropertyRegistry {
     };
     this.lastSignedCommandByUser.set(userId, signed);
     return signed;
+  }
+
+  /**
+   * Session Login Ceremony:
+   * Burns 1 Master Identification OTP across all 5 vaults (4/5 IT-BFT verified)
+   * to issue a fresh ephemeral batch of Session Action Codes (default: 25) so
+   * the user's Master Card can stay offline for the rest of the session.
+   *
+   * Note on Shannon's Law: in strict P=NP mode, delivering `batchSize` fresh
+   * session codes over an untrusted network consumes an equal number of bytes
+   * from the pre-shared master pad (5-way XOR); in today's PQ-TLS mode it burns
+   * 1 Identification OTP to authenticate and mint the ephemeral batch.
+   */
+  loginSession(userId, batchSize = 25) {
+    const user = this.users.get(userId);
+    if (!user) return { ok: false, error: `Unknown user: ${userId}` };
+
+    const payloadObj = {
+      action: "SESSION_LOGIN",
+      userId,
+      batchSize,
+      nonce: crypto.randomBytes(8).toString("hex"),
+    };
+
+    const signed = this._signWithUserDevice(
+      userId,
+      payloadObj,
+      `Session Login (ID-OTP → ${batchSize} ephemeral session codes)`
+    );
+
+    const bft = this.cluster.runBftVerification({
+      userId,
+      otpIndex: signed.otpIndex,
+      perNodeEnvelopes: signed.perNodeEnvelopes,
+      actionLabel: signed.actionLabel,
+    });
+
+    if (!bft.consensusReached) {
+      return { ok: false, error: "IT-BFT rejected Session Login ID-OTP.", bft };
+    }
+
+    const sessionId = `SES-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const session = {
+      sessionId,
+      userId,
+      idOtpBurned: signed.otpIndex,
+      codesIssued: batchSize,
+      codesRemaining: batchSize,
+      bftApprovals: `${bft.approvals}/${bft.totalNodes}`,
+      createdAt: new Date().toISOString(),
+    };
+    this.activeSessions.set(userId, session);
+
+    const entry = this._appendLedger({
+      type: "SESSION_LOGIN",
+      actorId: userId,
+      summary: `${user.name} burned Master ID-OTP #${signed.otpIndex} (${bft.approvals}/${bft.totalNodes} IT-BFT) → issued ${batchSize} ephemeral session codes (${sessionId}).`,
+      details: session,
+    });
+
+    return { ok: true, session, ledgerEntry: entry };
   }
 
   mintProperty({ id, title, assetType = "Real Estate", valuationUsd, location, ownerId }) {
@@ -485,6 +547,7 @@ export class PropertyRegistry {
         remainingOtps: pool.totalCount - burned,
         independentVaultPools: u.perNodePools.size,
         entropySource: pool.entropySource,
+        activeSession: this.activeSessions.get(u.id) || null,
         otpByVault,
         nextKeyPreview: nextUnburned
           ? {

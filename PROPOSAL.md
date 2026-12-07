@@ -20,3 +20,4 @@ Instead of fighting unbounded compute with harder math puzzles, **Sovereign Deed
   * *Everyday (Texts, \$5 Coffee):* Online over Post-Quantum TLS into **iPhone / Mac Secure Enclave** with denominated **\$10-capped tickets** (max \$200/day).
   * *High-Value Deeds (\$850k House, \$1B Wire):* One physical 6-inch NFC tap onto a **\$5 air-gapped NFC card** (1GB = 4M lifetime tickets), with **0ms instant atomic finality** by default (HFT-ready) and **opt-in 24h Time-Locks**.
   * *Lost/Stolen Card Recovery:* Hardware PIN self-wipe (5 tries) + **5 Emergency Kill-Switch OTPs** revoking a stolen card in ~200ms.
+  * *Session Login Ceremony:* Burn **1 Master Identification OTP** via 4-of-5 IT-BFT to mint a fresh batch of **25 ephemeral session codes** so the user's Master Card stays offline for the rest of the session (strict `P = NP` mode delivers the batch via 5-way XOR consuming equal master pad bytes per Shannon's Theorem).
